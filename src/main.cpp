@@ -19,6 +19,7 @@
 #include <dasmig/nicknamegen.hpp>
 #include <dasmig/occupationgen.hpp>
 #include <dasmig/personagen.hpp>
+#include <dasmig/petgen.hpp>
 #include <dasmig/propertygen.hpp>
 #include <dasmig/relgen.hpp>
 #include <dasmig/traitgen.hpp>
@@ -49,7 +50,7 @@
 #endif
 
 #ifndef DASMIG_GEN_VERSION
-#define DASMIG_GEN_VERSION "3.10.0"
+#define DASMIG_GEN_VERSION "3.11.0"
 #endif
 
 namespace
@@ -89,6 +90,10 @@ Kinds:
   company     a company with its address, phone, work email and, with --finance, a bank
               account: industry, size, legal form, founding date, name, registration
               numbers and domain
+  pet         a pet: species and kind, breed, size, sex, neutering, birth date, colour,
+              name and microchip, weighted by where pets are
+  household-pets  a household's pets, possibly none: whether it keeps a dog, a cat or
+              another pet, how many, and each one
   validate    SCHEME TEXT: whether a number, an account or a card is well formed (a lookup,
               no batch options; exit 0 if valid, 3 if not). SCHEME is a scheme key (br-cpf,
               iban-de), or "card" for a card number with the networks it could belong to
@@ -167,6 +172,16 @@ Request options (the ones a kind understands; the rest is drawn):
                      (company)
   --property         also the persona's home and its household's earnings, as "home" and
                      "household_income"; --area, --type and --tenure then apply (persona)
+  --pets             also the household's pets, as "pets", an array that may be empty: they
+                     fit the persona's country and city, the home with --property and the
+                     family with --relations; --safe gives their chips the test code 999 (persona)
+  --species S        dog, cat, bird, small_mammal, fish or reptile (pet)
+  --kind K           a kind within the species: dog, cat, rabbit, budgerigar, freshwater_aquarium,
+                     tortoise (pet; implies the species)
+  --breed KEY        a breed key (labrador_retriever, maine_coon), mixed or cross (pet; implies
+                     the species)
+  --place-population N  the place's population: sets the area, and in a city moves the
+                     rates by its size (pet, household-pets)
   --with-name        draw a name and a birth first and pass them in, which is what gives a document
                      its MRZ and a card its holder; adds "name", and --age applies (identity, finance)
   --scheme A,B       the number schemes (br-cpf); default the country's primary (identity)
@@ -176,15 +191,15 @@ Request options (the ones a kind understands; the rest is drawn):
   --network NAME     the card network (visa); default drawn for the country (finance)
   --card-source S    network_range, test_number or wrong_check; default network_range,
                      test_number with --safe (finance)
-  --area A           city, town or rural (property; persona with --property)
+  --area A           city, town or rural (property, pet, household-pets; persona with --property)
   --type T           detached, semi_detached, flat_small, flat_large, informal or other
-                     (property; persona with --property)
+                     (property, household-pets; persona with --property)
   --tenure T         owner_outright, owner_mortgage, tenant_market or tenant_reduced
                      (property; persona with --property)
   --household-size N, --household-type T, --children N
                      the household: its size, its type (one_person, couple, nuclear,
                      single_parent, with_parents, multi_generation, other) and the members
-                     under 18; the rest is drawn to fit (property)
+                     under 18; the rest is drawn to fit (property, household-pets)
   --income AMOUNT    the household's gross annual income in the country's currency, which
                      gives the home its monthly cost; needs --country (property)
   --platform KEY     android-phone, ios-phone, windows-desktop, macos-desktop, ipad,
@@ -318,11 +333,13 @@ const std::set<std::string> value_options{"country", "sex",   "age",    "referen
                                           "days",    "units", "elevation", "warming",     "language",  "year",
                                           "scheme",  "document", "accounts", "cards",     "network",   "card-source",
                                           "area",    "type",  "tenure", "household-size", "household-type", "children",
-                                          "income", "isic", "size", "employees", "legal-form"};
+                                          "income", "isic", "size", "employees", "legal-form", "species", "kind",
+                                          "breed", "place-population"};
 const std::set<std::string> kinds{"persona", "name",     "surname",    "nickname", "city",   "country",
                                   "birth",   "biodata",  "trait",      "interest", "occupation", "user",
                                   "family",  "device",   "weather",    "locale",   "timezone",   "holidays",
-                                  "identity", "finance", "validate", "property", "company"};
+                                  "identity", "finance", "validate", "property", "company", "pet",
+                                  "household-pets"};
 
 arguments parse_arguments(int argc, char** argv)
 {
@@ -348,7 +365,7 @@ arguments parse_arguments(int argc, char** argv)
             name == "device" || name == "city" || name == "hourly" || name == "historical" ||
             name == "no-spatial" || name == "optional" || name == "observances" || name == "identity" ||
             name == "finance" || name == "with-name" || name == "property" || name == "employer" ||
-            name == "incorporated-only" || name == "by-employment")
+            name == "incorporated-only" || name == "by-employment" || name == "pets")
         {
             args.flags.insert(name);
             continue;
@@ -384,7 +401,7 @@ const std::map<std::string, std::set<std::string>> accepted{
     {"persona", {"country", "sex", "age", "reference-date", "traits", "uniform", "relations", "up", "down", "stepparents", "home",
                  "safe", "identity", "finance", "scheme", "document", "accounts", "cards", "network", "card-source",
                  "property", "area", "type", "tenure", "employer", "isic", "size", "employees", "legal-form",
-                 "incorporated-only"}},
+                 "incorporated-only", "pets"}},
     {"name", {"country", "gender"}},
     {"surname", {"country", "gender"}},
     {"nickname", {"name"}},
@@ -411,7 +428,11 @@ const std::map<std::string, std::set<std::string>> accepted{
     {"property", {"country", "area", "type", "tenure", "household-size", "household-type", "children", "age", "income",
                   "reference-date", "uniform"}},
     {"company", {"country", "isic", "size", "employees", "legal-form", "incorporated-only", "by-employment",
-                 "reference-date", "safe", "uniform", "finance"}}};
+                 "reference-date", "safe", "uniform", "finance"}},
+    {"pet", {"country", "area", "place-population", "species", "kind", "breed", "sex", "age", "language",
+             "reference-date", "safe", "uniform"}},
+    {"household-pets", {"country", "area", "place-population", "type", "household-size", "household-type", "children",
+                        "age", "language", "reference-date", "safe", "uniform"}}};
 
 void check_request_options(const arguments& args)
 {
@@ -484,8 +505,8 @@ void check_request_options(const arguments& args)
         if (args.flags.contains("incorporated-only")) throw usage_error("--incorporated-only needs --employer for persona");
     }
     if (args.kind == "persona" && args.flags.contains("safe") && !args.flags.contains("identity") &&
-        !args.flags.contains("finance") && !args.flags.contains("employer"))
-        throw usage_error("--safe needs --identity, --finance or --employer for persona");
+        !args.flags.contains("finance") && !args.flags.contains("employer") && !args.flags.contains("pets"))
+        throw usage_error("--safe needs --identity, --finance, --employer or --pets for persona");
     if (args.kind == "company" && args.request.contains("size") && args.request.contains("employees"))
         throw usage_error("--size and --employees do not go together; --employees sets the size");
     if (args.kind == "persona" && !args.flags.contains("relations"))
@@ -881,6 +902,82 @@ dasmig::company_request company_options(const arguments& args)
     return request;
 }
 
+// --area, --place-population, --language, --reference-date, --safe and --uniform,
+// which a pet and a household's pets share.
+template <typename Request>
+void pet_common_options(const arguments& args, Request& request)
+{
+    if (const auto country = get(args, "country")) request.country = upper(*country);
+    if (const auto area = get(args, "area"))
+    {
+        if (*area != "city" && *area != "town" && *area != "rural") throw usage_error("--area must be city, town or rural");
+        request.area = *area;
+    }
+    if (const auto population = get(args, "place-population"))
+        request.place_population = parse_count(*population, "--place-population");
+    if (const auto language = get(args, "language")) request.language = lower(*language);
+    if (const auto date = get(args, "reference-date")) request.reference_date = parse_date(*date);
+    request.safe = args.flags.contains("safe");
+    request.weighted = !args.flags.contains("uniform");
+}
+
+// A pet: the shared options, and --species, --kind, --breed, --sex and --age.
+dasmig::pet_request pet_options(const arguments& args)
+{
+    dasmig::pet_request request;
+    pet_common_options(args, request);
+    if (const auto species = get(args, "species"))
+    {
+        const auto parsed = dasmig::parse_pet_species(*species);
+        if (!parsed) throw usage_error("--species must be dog, cat, bird, small_mammal, fish or reptile");
+        request.species = *parsed;
+    }
+    if (const auto kind = get(args, "kind")) request.kind = lower(*kind);
+    if (const auto breed = get(args, "breed")) request.breed = lower(*breed);
+    if (const auto sex = get(args, "sex")) request.sex = parse_sex(*sex);
+    if (const auto age = get(args, "age")) request.age = static_cast<std::uint8_t>(parse_single_age(*age));
+    return request;
+}
+
+// A household's pets: the shared options, the dwelling (--type) and the household.
+dasmig::household_pets_request household_pets_options(const arguments& args)
+{
+    dasmig::household_pets_request request;
+    pet_common_options(args, request);
+    if (const auto type = get(args, "type"))
+    {
+        if (!std::ranges::contains(dasmig::pet_dwelling_types, std::string_view{*type}))
+            throw usage_error("--type must be detached, semi_detached, flat_small, flat_large, informal or other");
+        request.dwelling_type = *type;
+    }
+    if (const auto size = get(args, "household-size"))
+    {
+        const auto n = parse_count(*size, "--household-size");
+        if (n < 1 || n > 30) throw usage_error("--household-size must be 1 to 30");
+        request.household_size = static_cast<std::uint8_t>(n);
+    }
+    if (const auto type = get(args, "household-type"))
+    {
+        if (!std::ranges::contains(dasmig::pet_household_types, std::string_view{*type}))
+            throw usage_error("--household-type must be one_person, couple, nuclear, single_parent, with_parents, "
+                              "multi_generation or other");
+        request.household_type = *type;
+    }
+    if (const auto children = get(args, "children"))
+    {
+        const auto n = parse_count(*children, "--children");
+        if (n > 29) throw usage_error("--children must be 0 to 29");
+        request.children = static_cast<std::uint8_t>(n);
+    }
+    if (const auto age = get(args, "age"))
+    {
+        const auto n = parse_single_age(*age);
+        if (n < 16 || n > 110) throw usage_error("--age must be 16 to 110 for household-pets (the reference person's)");
+        request.anchor_age = static_cast<std::uint8_t>(n);
+    }
+    return request;
+}
+
 // The JSON of a result with members added before its signature.
 std::string with_members(std::string json, const std::vector<std::pair<std::string, std::string>>& members)
 {
@@ -1141,6 +1238,8 @@ void load_full_tier(const arguments& args)
         check(dasmig::pty::instance().load(dasmig::dataset::full), "property-generator");
     if (args.kind == "company" || args.flags.contains("employer"))
         check(dasmig::cpg::instance().load(dasmig::dataset::full), "company-generator");
+    if (args.kind == "pet" || args.kind == "household-pets" || args.flags.contains("pets"))
+        check(dasmig::ptg::instance().load(dasmig::dataset::full), "pet-generator");
     if (args.kind == "company")
     {
         check(dasmig::adg::instance().load(dasmig::dataset::full), "address-generator");
@@ -1211,6 +1310,9 @@ int run(const arguments& args)
     if (args.format == "csv" && args.kind == "persona" && args.flags.contains("employer"))
         format.nullable.push_back(nullable_member(
             "employer", dasmig::cpg::instance().get_company({.country = "US"}, 0).to_json()));
+    if (args.format == "csv" && args.kind == "pet")
+        format.nullable.push_back(nullable_member(
+            "chip", R"({"code":"","prefix":0,"prefix_kind":"","implanted":"","reserved":false})"));
     if (args.format == "csv" && args.kind == "company")
         format.nullable.push_back(nullable_member(
             "phone", dasmig::phg::instance().get_phone({.country = "US"}, 0).to_json()));
@@ -1250,6 +1352,12 @@ int run(const arguments& args)
         if (args.flags.contains("finance")) request.finance = finance_options(args);
         if (args.flags.contains("property")) request.home = property_options(args);
         if (args.flags.contains("employer")) request.employer = company_options(args);
+        if (args.flags.contains("pets"))
+        {
+            dasmig::household_pets_request pets;
+            pets.safe = args.flags.contains("safe");
+            request.pets = pets;
+        }
         const auto& gen = dasmig::psg::instance();
         emit(format, out, options, seed,
              [&](std::uint64_t s) { return gen.get_persona(request, s).to_json(); });
@@ -1570,6 +1678,19 @@ int run(const arguments& args)
         const auto& gen = dasmig::pty::instance();
         emit(format, out, options, seed,
              [&](std::uint64_t s) { return gen.get_property(request, s).to_json(); });
+    }
+    else if (args.kind == "pet")
+    {
+        const auto request = pet_options(args);
+        const auto& gen = dasmig::ptg::instance();
+        emit(format, out, options, seed, [&](std::uint64_t s) { return gen.get_pet(request, s).to_json(); });
+    }
+    else if (args.kind == "household-pets")
+    {
+        const auto request = household_pets_options(args);
+        const auto& gen = dasmig::ptg::instance();
+        emit(format, out, options, seed,
+             [&](std::uint64_t s) { return gen.get_household_pets(request, s).to_json(); });
     }
     else if (args.kind == "company")
     {

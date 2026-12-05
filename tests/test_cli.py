@@ -18,7 +18,8 @@ from pathlib import Path
 
 BIN = sys.argv[1] if len(sys.argv) > 1 else "build/dasmig-gen"
 KINDS = ["persona", "name", "surname", "nickname", "city", "country", "birth", "biodata", "trait", "interest",
-         "occupation", "user", "family", "device", "weather", "locale", "timezone", "identity", "finance", "property", "company"]
+         "occupation", "user", "family", "device", "weather", "locale", "timezone", "identity", "finance", "property", "company",
+         "pet", "household-pets"]
 
 KNOWN = {
     ("persona", "1f"): "fb66afc902755597430c9a56afaf0635a4bc1f912b21c2ff4ca5cb4ca65483d7",
@@ -35,7 +36,11 @@ KNOWN = {
     ("finance", "a2"): "fed7ad8b3e1b18763e72073d5a89f0967aafdcf645652e89bececf2cfe4cf7ca",
     ("property", "a3"): "ce25fe7eb2bfad8fba7e9bfba5a3ed79ebc181969bda227be0bece92ea924c80",
     ("company", "a4"): "a49b9da0979afac8b12850a6fab8ffc617c67cf969c4782666af6476d87dc6f2",
+    ("pet", "a6"): "5ec471c11c4c899f57d2e1f8742e230c5bc1c7f6e4f3ddb051c33138fd27e093",
+    ("household-pets", "a7"): "dd12208a0176768b28d271336a550079f709721288c73524d00f656bb2015faf",
 }
+# persona --pets --seed 9.
+KNOWN_PERSONA_PETS = "9c44c37511724eaa084e03abec92ea43563ad7ec739f6cbed9b36f3be9aaee50"
 # company --finance --safe --by-employment --seed a5, and persona --employer --seed 9.
 KNOWN_COMPANY_FULL = "ca69fbab3135062bab14ec1677a269a85edccbc8f21f77093929b3713cc6dd22"
 KNOWN_PERSONA_EMPLOYER = "cb1a47cc1ae557e9470d9af21a7e5fbd024af6aed589a41354bd5487f97792d6"
@@ -368,6 +373,8 @@ got = hashlib.sha256(run("company", "--finance", "--safe", "--by-employment", "-
 check(got == KNOWN_COMPANY_FULL, f"company --finance --safe --by-employment --seed a5: sha256 {got} != {KNOWN_COMPANY_FULL}")
 got = hashlib.sha256(run("persona", "--employer", "--count", "1000", "--seed", "9", "--threads", "4").stdout).hexdigest()
 check(got == KNOWN_PERSONA_EMPLOYER, f"persona --employer --seed 9: sha256 {got} != {KNOWN_PERSONA_EMPLOYER}")
+got = hashlib.sha256(run("persona", "--pets", "--count", "1000", "--seed", "9", "--threads", "4").stdout).hexdigest()
+check(got == KNOWN_PERSONA_PETS, f"persona --pets --seed 9: sha256 {got} != {KNOWN_PERSONA_PETS}")
 got = hashlib.sha256(run("user", "--device", "--count", "1000", "--seed", "5", "--threads", "4").stdout).hexdigest()
 check(got == KNOWN_USER_DEVICE, f"user --device --seed 5: sha256 {got} != {KNOWN_USER_DEVICE}")
 got = hashlib.sha256(run("weather", "--lat", "35.68", "--lon", "139.69", "--start", "2024-03-01", "--days", "60",
@@ -553,6 +560,56 @@ table = list(csv.reader(io.StringIO(run("persona", "--count", "60", "--seed", "9
 check(len(table) == 61 and all(len(row) == len(table[0]) for row in table), "persona --employer csv: no ragged rows")
 check("employer.name" in table[0] and "employer" not in table[0], "persona --employer csv: columns for a null employer")
 
+# --- pet, household-pets, and persona --pets ---
+pets = items("pet", "--country", "DE", "--count", "200", "--seed", "1", "--species", "dog", "--sex", "female", "--age", "4",
+             "--area", "rural", "--language", "fr", "--reference-date", "2024-01-01", "--safe")
+check(all(x["country_code"] == "DE" and x["species"] == "dog" and x["sex"] == "female" and x["age"] == 4
+          and x["area"] == "rural" and x["birth_date"] <= "2024-01-01" for x in pets), "pet request")
+check(all(x["chip"]["prefix"] == 999 and x["chip"]["reserved"] for x in pets if x["chip"]), "pet --safe: test chips")
+check(any(x["chip"] for x in pets), "pet: German dogs are chipped")
+check(all(x["kind"] == "rabbit" and x["species"] == "small_mammal"
+          for x in items("pet", "--kind", "rabbit", "--count", "20", "--seed", "1")), "pet --kind implies the species")
+check(all(x["breed_key"] == "labrador_retriever"
+          for x in items("pet", "--breed", "labrador_retriever", "--count", "20", "--seed", "1")), "pet --breed")
+check(all(x["area"] == "city" for x in items("pet", "--country", "BR", "--place-population", "5000000", "--count", "20",
+                                             "--seed", "1")), "pet --place-population sets the area")
+table = list(csv.reader(io.StringIO(run("pet", "--count", "300", "--seed", "3", "--format", "csv").stdout.decode("utf-8"))))
+check(len(table) == 301 and all(len(row) == len(table[0]) for row in table), "pet csv: no ragged rows")
+check("chip.code" in table[0] and "chip" not in table[0], "pet csv: columns for a null chip")
+homes = items("household-pets", "--country", "US", "--count", "300", "--seed", "1", "--type", "detached",
+              "--household-size", "4", "--household-type", "nuclear", "--children", "2", "--age", "40")
+flats = items("household-pets", "--country", "US", "--count", "300", "--seed", "1", "--type", "flat_small",
+              "--household-size", "1", "--household-type", "one_person", "--age", "40")
+check(all(h["country_code"] == "US" and all(x["country_code"] == "US" for x in h["pets"]) for h in homes + flats),
+      "household-pets request")
+check(sum(any(x["species"] == "dog" for x in h["pets"]) for h in homes)
+      > sum(any(x["species"] == "dog" for x in h["pets"]) for h in flats) + 30, "household-pets: more dogs in houses")
+check(any(not h["pets"] for h in flats), "household-pets: some keep none")
+table = list(csv.reader(io.StringIO(run("household-pets", "--count", "50", "--seed", "1", "--format", "csv").stdout.decode("utf-8"))))
+check(table[0][:3] == ["country_code", "area", "pets"] and len(table) == 51, "household-pets csv: the pets as one JSON cell")
+check(run("household-pets", "--count", "300", "--seed", "1f", "--threads", "1").stdout
+      == run("household-pets", "--count", "300", "--seed", "1f", "--threads", "7").stdout, "household-pets: threads agree")
+for args in (["pet", "--species", "dragon"], ["pet", "--area", "suburb"], ["pet", "--age", "3-5"], ["pet", "--type", "detached"],
+             ["pet", "--household-size", "2"], ["household-pets", "--species", "dog"], ["household-pets", "--age", "12"],
+             ["household-pets", "--type", "castle"], ["household-pets", "--household-type", "commune"],
+             ["household-pets", "--household-size", "0"], ["household-pets", "--sex", "male"], ["pet", "--pets"],
+             ["user", "--pets"], ["persona", "--kind", "dog"], ["persona", "--species", "dog"]):
+    run(*args, "--seed", "1", expect=2)
+for args in (["pet", "--country", "XX"], ["pet", "--kind", "unicorn"], ["pet", "--species", "cat", "--breed", "beagle"],
+             ["pet", "--species", "fish", "--age", "90"], ["household-pets", "--household-type", "one_person",
+                                                           "--household-size", "3"]):
+    run(*args, "--seed", "1", expect=1)
+plain = items("persona", "--count", "60", "--seed", "9")
+kept = items("persona", "--count", "60", "--seed", "9", "--pets")
+check(all("pets" not in p for p in plain), "persona: no pets by default")
+check([{k: v for k, v in p.items() if k not in ("pets", "signature")} for p in kept]
+      == [{k: v for k, v in p.items() if k != "signature"} for p in plain], "persona: pets change nothing else")
+check(all(isinstance(p["pets"], list) and all(x["country_code"] == p["country"]["cca2"] for x in p["pets"]) for p in kept),
+      "persona: the pets are in the country")
+check(any(p["pets"] for p in kept) and any(not p["pets"] for p in kept), "persona: with pets and without")
+safe = items("persona", "--count", "60", "--seed", "9", "--pets", "--safe", "--property", "--relations")
+check(all(x["chip"]["prefix"] == 999 for p in safe for x in p["pets"] if x["chip"]), "persona --pets --safe: test chips")
+
 # --- validate ---
 def validate(*args, expect=0):
     done = run("validate", *args, expect=expect)
@@ -579,4 +636,4 @@ if failures:
     for failure in failures:
         print(" -", failure)
     sys.exit(1)
-print("PASS: dasmig-gen usage errors, 20 kinds, holidays and validate, thread invariance, ranges, formats, requests and known outputs.")
+print(f"PASS: dasmig-gen usage errors, {len(KINDS)} kinds, holidays and validate, thread invariance, ranges, formats, requests and known outputs.")
