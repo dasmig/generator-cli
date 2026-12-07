@@ -12,6 +12,7 @@
 #include <dasmig/companygen.hpp>
 #include <dasmig/countrygen.hpp>
 #include <dasmig/devicegen.hpp>
+#include <dasmig/esportsteamgen.hpp>
 #include <dasmig/fingen.hpp>
 #include <dasmig/idgen.hpp>
 #include <dasmig/interestgen.hpp>
@@ -50,7 +51,7 @@
 #endif
 
 #ifndef DASMIG_GEN_VERSION
-#define DASMIG_GEN_VERSION "3.11.0"
+#define DASMIG_GEN_VERSION "3.12.0"
 #endif
 
 namespace
@@ -94,6 +95,11 @@ Kinds:
               name and microchip, weighted by where pets are
   household-pets  a household's pets, possibly none: whether it keeps a dog, a cat or
               another pet, how many, and each one
+  esports-team  a fictional esports team in the shapes of real Counter-Strike teams:
+              short name, full name and tag, never a real team's
+  league      one league of fictional esports teams, one row per team: --count main teams
+              (default 16) in tier order with no two names or tags alike, then any
+              academies (--seed applies; --first and --threads do not)
   validate    SCHEME TEXT: whether a number, an account or a card is well formed (a lookup,
               no batch options; exit 0 if valid, 3 if not). SCHEME is a scheme key (br-cpf,
               iban-de), or "card" for a card number with the networks it could belong to
@@ -107,7 +113,7 @@ Limits (identity, finance, company, and user and persona with --identity, --fina
   per scheme and for many accounts promises nothing: see the id-generator and
   finance-generator documentation.
 
-Batch options (every kind but holidays and validate):
+Batch options (every kind but holidays and validate; league takes --count and --seed):
   --count N          number of items (default 1)
   --seed HEX         batch seed, 1 to 16 hexadecimal digits (default random, printed to stderr)
   --first N          index of the first item (default 0); item i is the single call with
@@ -136,7 +142,8 @@ Request options (the ones a kind understands; the rest is drawn):
   --traits N         number of personality traits   (persona, trait)
   --gender m|f|any   (name, surname)
   --name TEXT        full name to derive from       (nickname)
-  --region NAME      UN geoscheme region            (country)
+  --region NAME      UN geoscheme region            (country); europe, americas or asia
+                     (esports-team, league)
   --up N, --down N   generations above and below the person (default 1 each) (family; persona with --relations)
   --relations        also draw the persona's family (parents, siblings, partners, children) as "relatives" (persona)
   --stepparents      also a parent's new partner, as stepfather or stepmother, and their children (family; persona with --relations)
@@ -144,7 +151,8 @@ Request options (the ones a kind understands; the rest is drawn):
   --uniform          uniform instead of population-weighted choice (city, country, birth, family, device,
                      locale, timezone, property)
   --language CODE    ISO 639 code: only that language's tags; with no --country, the country is
-                     drawn by its speakers (locale)
+                     drawn by its speakers (locale); the names' language (pet, household-pets);
+                     the words' language: en, la, pt, es, ja, ru, pl or zh (esports-team, league)
   --safe             contacts that reach no one: reserved email domains, fictional phone ranges (user);
                      IP addresses from the documentation ranges (device, user --device);
                      numbers, documents, accounts and cards by the libraries' safe methods
@@ -152,7 +160,8 @@ Request options (the ones a kind understands; the rest is drawn):
                      registration numbers, domains and the phone number (company, and persona
                      with --employer)
   --unique KEY       no two items share the key: email or username (user), ip (device),
-                     number (identity), account or card (finance)
+                     number (identity), account or card (finance), name (esports-team: the
+                     short name, folded)
   --device           also the device of the user's last sign-in, as "device" (user)
   --identity         also the person's numbers and documents, as "identity" (user, persona)
   --finance          also the person's accounts and cards, as "finance" (user, persona; a
@@ -182,6 +191,24 @@ Request options (the ones a kind understands; the rest is drawn):
                      the species)
   --place-population N  the place's population: sets the area, and in a city moves the
                      rates by its size (pet, household-pets)
+  --team-tier T      elite (top 30), pro (31-100), challenger (101-250, the default) or
+                     amateur: the shapes of that tier's names (esports-team)
+  --shape S          word, compound, coined, acronym, alphanumeric, latin, the_group, heritage,
+                     local, sponsor, club, phrase or joke (esports-team, league)
+  --no-sponsors, --no-clubs, --no-jokes  leave the sponsor, club or joke shape out
+                     (esports-team, league)
+  --division D       academy, female or former: a division of --parent, or of a main team
+                     drawn first (esports-team)
+  --parent NAME      the main team's short name, for --division; not a real team's (esports-team)
+  --max-length N     the longest short name in characters, at least 3 (default 20)
+                     (esports-team, league)
+  --tag-length N     2 to 5 (default drawn) (esports-team, league)
+  --taken A,B        names and tags already in your world, refused like real ones
+                     (esports-team, league)
+  --academies F      extra academy teams as a share of --count, 0 to 1 (league)
+  --region-shares E,A,S  shares of Europe, the Americas and Asia (league; default about 58,28,14)
+  --tier-shares E,P,C,A  shares of elite, pro, challenger and amateur teams (league; default
+                     30,70,150,126)
   --with-name        draw a name and a birth first and pass them in, which is what gives a document
                      its MRZ and a card its holder; adds "name", and --age applies (identity, finance)
   --scheme A,B       the number schemes (br-cpf); default the country's primary (identity)
@@ -334,12 +361,14 @@ const std::set<std::string> value_options{"country", "sex",   "age",    "referen
                                           "scheme",  "document", "accounts", "cards",     "network",   "card-source",
                                           "area",    "type",  "tenure", "household-size", "household-type", "children",
                                           "income", "isic", "size", "employees", "legal-form", "species", "kind",
-                                          "breed", "place-population"};
+                                          "breed", "place-population", "team-tier", "shape", "division", "parent",
+                                          "max-length", "tag-length", "taken", "academies", "region-shares",
+                                          "tier-shares"};
 const std::set<std::string> kinds{"persona", "name",     "surname",    "nickname", "city",   "country",
                                   "birth",   "biodata",  "trait",      "interest", "occupation", "user",
                                   "family",  "device",   "weather",    "locale",   "timezone",   "holidays",
                                   "identity", "finance", "validate", "property", "company", "pet",
-                                  "household-pets"};
+                                  "household-pets", "esports-team", "league"};
 
 arguments parse_arguments(int argc, char** argv)
 {
@@ -365,7 +394,8 @@ arguments parse_arguments(int argc, char** argv)
             name == "device" || name == "city" || name == "hourly" || name == "historical" ||
             name == "no-spatial" || name == "optional" || name == "observances" || name == "identity" ||
             name == "finance" || name == "with-name" || name == "property" || name == "employer" ||
-            name == "incorporated-only" || name == "by-employment" || name == "pets")
+            name == "incorporated-only" || name == "by-employment" || name == "pets" || name == "no-sponsors" ||
+            name == "no-clubs" || name == "no-jokes")
         {
             args.flags.insert(name);
             continue;
@@ -432,7 +462,11 @@ const std::map<std::string, std::set<std::string>> accepted{
     {"pet", {"country", "area", "place-population", "species", "kind", "breed", "sex", "age", "language",
              "reference-date", "safe", "uniform"}},
     {"household-pets", {"country", "area", "place-population", "type", "household-size", "household-type", "children",
-                        "age", "language", "reference-date", "safe", "uniform"}}};
+                        "age", "language", "reference-date", "safe", "uniform"}},
+    {"esports-team", {"country", "region", "language", "team-tier", "shape", "no-sponsors", "no-clubs", "no-jokes",
+                      "division", "parent", "max-length", "tag-length", "taken", "unique"}},
+    {"league", {"country", "region", "language", "shape", "no-sponsors", "no-clubs", "no-jokes", "max-length",
+                "tag-length", "taken", "academies", "region-shares", "tier-shares"}}};
 
 void check_request_options(const arguments& args)
 {
@@ -447,6 +481,7 @@ void check_request_options(const arguments& args)
         if (args.kind == "identity" && unique->second != "number") throw usage_error("--unique must be number for identity");
         if (args.kind == "finance" && unique->second != "account" && unique->second != "card")
             throw usage_error("--unique must be account or card for finance");
+        if (args.kind == "esports-team" && unique->second != "name") throw usage_error("--unique must be name for esports-team");
     }
     if (const auto ip = args.request.find("ip");
         ip != args.request.end() && ip->second != "v4" && ip->second != "v6" && ip->second != "any")
@@ -472,6 +507,15 @@ void check_request_options(const arguments& args)
         if (!args.request.contains("country")) throw usage_error("holidays needs --country");
         if (!args.request.contains("year")) throw usage_error("holidays needs --year");
     }
+    if (args.kind == "league")
+    {
+        // One league from one seed: --count is its size, and it is not split.
+        for (const auto& name : args.batch_given)
+            if (name == "first" || name == "threads")
+                throw usage_error("--" + name + " does not apply to league (one league from one seed)");
+    }
+    if (args.kind == "esports-team" && args.request.contains("parent") && !args.request.contains("division"))
+        throw usage_error("--parent needs --division for esports-team");
     if (args.kind == "validate")
     {
         for (const auto& name : args.batch_given)
@@ -978,6 +1022,87 @@ dasmig::household_pets_request household_pets_options(const arguments& args)
     return request;
 }
 
+// The options an esports team and a league's teams share, then the team's own
+// (--team-tier, --division, --parent), which a league does not accept.
+dasmig::esports_team_request esports_team_options(const arguments& args)
+{
+    dasmig::esports_team_request request;
+    if (const auto country = get(args, "country")) request.country = upper(*country);
+    if (const auto region = get(args, "region"))
+    {
+        const auto parsed = dasmig::parse_team_region(lower(*region));
+        if (!parsed) throw usage_error("--region must be europe, americas or asia");
+        request.region = *parsed;
+    }
+    if (const auto language = get(args, "language")) request.language = lower(*language);
+    if (const auto shape = get(args, "shape"))
+    {
+        const auto parsed = dasmig::parse_team_shape(lower(*shape));
+        if (!parsed)
+            throw usage_error("--shape must be word, compound, coined, acronym, alphanumeric, latin, the_group, "
+                              "heritage, local, sponsor, club, phrase or joke");
+        request.shape = *parsed;
+    }
+    request.sponsors = !args.flags.contains("no-sponsors");
+    request.clubs = !args.flags.contains("no-clubs");
+    if (args.flags.contains("no-jokes")) request.jokes = false;
+    if (const auto length = get(args, "max-length"))
+    {
+        const auto n = parse_count(*length, "--max-length");
+        if (n < 3) throw usage_error("--max-length must be at least 3");
+        request.max_length = static_cast<std::size_t>(n);
+    }
+    if (const auto length = get(args, "tag-length"))
+    {
+        const auto n = parse_count(*length, "--tag-length");
+        if (n < 2 || n > 5) throw usage_error("--tag-length must be 2 to 5");
+        request.tag_length = static_cast<std::uint8_t>(n);
+    }
+    if (const auto taken = get(args, "taken"))
+        for (auto& name : comma_list(*taken))
+            if (!name.empty()) request.taken.push_back(std::move(name));
+    if (const auto tier = get(args, "team-tier"))
+    {
+        const auto parsed = dasmig::parse_team_tier(lower(*tier));
+        if (!parsed) throw usage_error("--team-tier must be elite, pro, challenger or amateur");
+        request.tier = *parsed;
+    }
+    if (const auto division = get(args, "division"))
+    {
+        const auto parsed = dasmig::parse_team_division(lower(*division));
+        if (!parsed || *parsed == dasmig::team_division::main)
+            throw usage_error("--division must be academy, female or former");
+        request.division = *parsed;
+    }
+    if (const auto parent = get(args, "parent")) request.parent = *parent;
+    return request;
+}
+
+// Shares written as a comma-separated list of N numbers.
+template <std::size_t N>
+std::array<double, N> parse_shares(const std::string& text, const std::string& option)
+{
+    const auto parts = comma_list(text);
+    if (parts.size() != N) throw usage_error(option + " must be " + std::to_string(N) + " numbers separated by commas");
+    std::array<double, N> shares{};
+    for (std::size_t i = 0; i < N; ++i) shares[i] = parse_decimal(parts[i], option);
+    return shares;
+}
+
+// A league: the teams' shared options, its size (--count, default 16), its
+// academies and its region and tier shares.
+dasmig::league_request league_options(const arguments& args)
+{
+    dasmig::league_request request;
+    request.team = esports_team_options(args);
+    request.count = args.batch_given.contains("count") ? static_cast<std::size_t>(args.count) : 16;
+    if (request.count == 0) throw usage_error("--count must be at least 1 for league");
+    if (const auto academies = get(args, "academies")) request.academies = parse_decimal(*academies, "--academies");
+    if (const auto shares = get(args, "region-shares")) request.region_shares = parse_shares<3>(*shares, "--region-shares");
+    if (const auto shares = get(args, "tier-shares")) request.tier_shares = parse_shares<4>(*shares, "--tier-shares");
+    return request;
+}
+
 // The JSON of a result with members added before its signature.
 std::string with_members(std::string json, const std::vector<std::pair<std::string, std::string>>& members)
 {
@@ -1240,6 +1365,8 @@ void load_full_tier(const arguments& args)
         check(dasmig::cpg::instance().load(dasmig::dataset::full), "company-generator");
     if (args.kind == "pet" || args.kind == "household-pets" || args.flags.contains("pets"))
         check(dasmig::ptg::instance().load(dasmig::dataset::full), "pet-generator");
+    if (args.kind == "esports-team" || args.kind == "league")
+        check(dasmig::estg::instance().load(dasmig::dataset::full), "esports-team-name-generator");
     if (args.kind == "company")
     {
         check(dasmig::adg::instance().load(dasmig::dataset::full), "address-generator");
@@ -1691,6 +1818,28 @@ int run(const arguments& args)
         const auto& gen = dasmig::ptg::instance();
         emit(format, out, options, seed,
              [&](std::uint64_t s) { return gen.get_household_pets(request, s).to_json(); });
+    }
+    else if (args.kind == "esports-team")
+    {
+        const auto request = esports_team_options(args);
+        const auto& gen = dasmig::estg::instance();
+        if (get(args, "unique"))
+            // The library's own rule: the folded short name ("Kestrel" and "KESTREL" are one).
+            emit_keyed(format, out, options, seed,
+                       [&](std::uint64_t s)
+                       {
+                           const auto team = gen.get_team(request, s);
+                           return keyed_json{team.to_json(), dasmig::esportsteamgen_detail::fold(team.short_name)};
+                       });
+        else
+            emit(format, out, options, seed, [&](std::uint64_t s) { return gen.get_team(request, s).to_json(); });
+    }
+    else if (args.kind == "league")
+    {
+        const auto request = league_options(args);
+        std::vector<std::string> rows;
+        for (const auto& team : dasmig::estg::instance().get_league(request, seed)) rows.push_back(team.to_json());
+        emit_list(format, out, rows);
     }
     else if (args.kind == "company")
     {

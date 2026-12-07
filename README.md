@@ -11,6 +11,7 @@ dasmig-gen name --country DE --gender f --count 20
 dasmig-gen city --country JP --count 50 --uniform --format json
 dasmig-gen weather --lat 48.85 --lon 2.35 --start 2024-01-01 --days 366 --seed 7 --format csv
 dasmig-gen holidays --country BR --year 2025 --format csv
+dasmig-gen league --count 16 --academies 0.25 --seed 2026 --format csv
 ```
 
 Binaries for Linux (x86-64 and ARM64), macOS (ARM64) and Windows (x86-64) are attached to each [release](https://github.com/dasmig/generator-cli/releases), with `SHA256SUMS`.
@@ -43,6 +44,8 @@ Binaries for Linux (x86-64 and ARM64), macOS (ARM64) and Windows (x86-64) are at
 | `property` | A household's home: dwelling type, tenure, rooms, floor area, year built and monthly cost | `--country --area --type --tenure --household-size --household-type --children --age --income --reference-date --uniform` |
 | `pet` | A pet: species and kind, breed, size, sex, neutering, birth date, colour, name and microchip, weighted by where pets are | `--country --area --place-population --species --kind --breed --sex --age --language --reference-date --safe --uniform` |
 | `household-pets` | A household's pets, possibly none: whether it keeps a dog, a cat or another pet, how many, and each one | `--country --area --place-population --type --household-size --household-type --children --age --language --reference-date --safe --uniform` |
+| `esports-team` | A fictional esports team in the shapes of real Counter-Strike teams: short name, full name and tag, never a real team's | `--country --region --language --team-tier --shape --no-sponsors --no-clubs --no-jokes --division --parent --max-length --tag-length --taken --unique name` |
+| `league` | One league of fictional esports teams, a row per team: main teams in tier order with no two names or tags alike, then any academies | `--count --seed --country --region --language --shape --no-sponsors --no-clubs --no-jokes --max-length --tag-length --taken --academies --region-shares --tier-shares` |
 
 What a request leaves out is drawn. `--age` is `N` or `MIN-MAX` (completed years, 0-120; `biodata`, `interest`, `occupation` and `family` take one age; `user` ages start at 13). Countries are ISO 3166-1 alpha-2 codes. The generator never reads the clock: pass `--reference-date YYYY-MM-DD` for ages as of a date.
 
@@ -72,6 +75,8 @@ What a request leaves out is drawn. `--age` is `N` or `MIN-MAX` (completed years
 
 `pet` draws one pet ([pet-generator](https://github.com/dasmig/pet-generator)), weighted by where pets are: `--species` (`dog`, `cat`, `bird`, `small_mammal`, `fish`, `reptile`), `--kind` (`rabbit`, `budgerigar`, `freshwater_aquarium`), `--breed` (a key such as `labrador_retriever`, or `mixed` or `cross`), `--sex` and `--age` (the pet's, in whole years) force those, and the rest is drawn to fit. `--area` or `--place-population` (which sets the area and, in a city, moves the rates by its size) and `--language` (the names' language: `en`, `de`, `fr`, `pt`, `es`, `ru`, `hi`; unset, the country's) apply to both pet kinds. `--safe` gives every chip the test code 999, which no animal may carry; without it a chip number may belong to a real animal. `household-pets` draws a household's pets, which may be none: `--type` (the dwelling, property's names), `--household-size`, `--household-type`, `--children` and `--age` (the reference person's, 16-110) move the odds of keeping each species as the household surveys measure. In CSV a household's `pets` is one cell of JSON.
 
+`esports-team` draws one team ([esports-team-name-generator](https://github.com/dasmig/esports-team-name-generator)) in the shapes of Valve's Counter-Strike standings: a `short_name` as a scoreboard shows it, a `full_name` ("Cold Gust Gaming") and a 2 to 5 character `tag`. `--region` (`europe`, `americas`, `asia`) or `--country` (which sets the region by Valve's rule and the local words' language) place it, `--team-tier` (`elite`, the top 30; `pro`, 31 to 100; `challenger`, 101 to 250, the default; `amateur`) gives the shapes of that tier's names, and `--language` (`en`, `la`, `pt`, `es`, `ja`, `ru`, `pl`, `zh`), `--shape` (one of the 13: `word`, `compound`, `coined`, `acronym`, `alphanumeric`, `latin`, `the_group`, `heritage`, `local`, `sponsor`, `club`, `phrase`, `joke`), `--no-sponsors`, `--no-clubs` and `--no-jokes` narrow the draw. `--division academy`, `female` or `former` draws a division of `--parent`, or of a main team drawn first. `--taken A,B` refuses names and tags already in your world, and `--unique name` makes no two short names in a batch alike (folded: "Kestrel" and "KESTREL" are one). `league` draws one league from one seed: `--count` main teams (default 16) whose short names, full names and tags all differ, elite first, then `--academies` (a share of `--count`, 0 to 1) academy teams of distinct main teams, one tier below their parent. `--region-shares 58,28,14` and `--tier-shares 30,70,150,126` (the defaults) set its mix; `--first` and `--threads` do not apply. Every name and tag is checked against about 2,100 real team, sponsor and bookmaker names and 3,500 real sports clubs and redrawn on a match, but a list is never complete: a drawn name can still be a team nobody listed or some company's name.
+
 `persona --pets` adds the household's pets as `pets`, an array that may be empty. They fit the persona's country and city, the home with `--property` (fewer dogs in flats) and the family's household with `--relations`. `--safe` gives their chips the test code 999. Nothing else about the persona changes.
 
 `validate SCHEME TEXT` says whether a text is well formed: `validate br-cpf 111.444.777-35`, `validate iban-de "DE89 3704 0044 0532 0130 00"`, or `validate card 4242424242424242`, which also lists the networks the number could belong to. It prints `valid`, and exits 0 for valid and 3 for not, 1 for a scheme neither library has. `--reference-date` applies to numbers that encode a birth date. Valid means the structure and check digits are right: nothing says the number exists or belongs to anyone.
@@ -92,7 +97,7 @@ These apply to `identity`, `finance`, `validate`, `company`, and `user` and `per
 
 | Option | |
 | --- | --- |
-| `--count N` | Number of items (default 1). These options apply to every kind but `holidays`. |
+| `--count N` | Number of items (default 1). These options apply to every kind but `holidays`; `league` takes `--count` (the league's size, default 16) and `--seed`, and no `--first` or `--threads`. |
 | `--seed HEX` | The batch seed, 1 to 16 hexadecimal digits. Without it a random seed is drawn and printed to standard error, so the run can be repeated. |
 | `--first N` | Index of the first item (default 0). |
 | `--threads N` | Worker threads (default 1; `0` is the number of cores). |
@@ -125,9 +130,9 @@ The libraries are header-only siblings, so a build needs them next to this repos
 
 ```
 git clone https://github.com/dasmig/generator-cli
-# clone the eighteen repositories it uses beside it (address, biodata, birth, city, country, device, email,
-# entity, interest, name, nickname, occupation, persona, phone, relationship, trait, user, weather:
-# dasmig/<name>-generator)
+# clone the twenty-four repositories it uses beside it (address, biodata, birth, city, company, country,
+# device, email, entity, esports-team-name, finance, id, interest, name, nickname, occupation, persona, pet,
+# phone, property, relationship, trait, user, weather: dasmig/<name>-generator)
 cd generator-cli
 make            # build/dasmig-gen (clang++; CXX=g++-14 for GCC)
 make test       # python3 tests/test_cli.py

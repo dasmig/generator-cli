@@ -24,6 +24,8 @@ runs:
     - uses: actions/checkout@v4
       with: {repository: dasmig/entity-generator, ref: v4.2.3, path: libs/entity-generator}
     - uses: actions/checkout@v4
+      with: {repository: dasmig/esports-team-name-generator, ref: v1.0.0, path: libs/esports-team-name-generator}
+    - uses: actions/checkout@v4
       with: {repository: dasmig/finance-generator, ref: v1.0.0, path: libs/finance-generator}
     - uses: actions/checkout@v4
       with: {repository: dasmig/id-generator, ref: v1.0.0, path: libs/id-generator}
