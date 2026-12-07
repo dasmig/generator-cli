@@ -19,7 +19,7 @@ from pathlib import Path
 BIN = sys.argv[1] if len(sys.argv) > 1 else "build/dasmig-gen"
 KINDS = ["persona", "name", "surname", "nickname", "city", "country", "birth", "biodata", "trait", "interest",
          "occupation", "user", "family", "device", "weather", "locale", "timezone", "identity", "finance", "property", "company",
-         "pet", "household-pets"]
+         "pet", "household-pets", "esports-team", "league"]
 
 KNOWN = {
     ("persona", "1f"): "fb66afc902755597430c9a56afaf0635a4bc1f912b21c2ff4ca5cb4ca65483d7",
@@ -38,7 +38,10 @@ KNOWN = {
     ("company", "a4"): "a49b9da0979afac8b12850a6fab8ffc617c67cf969c4782666af6476d87dc6f2",
     ("pet", "a6"): "5ec471c11c4c899f57d2e1f8742e230c5bc1c7f6e4f3ddb051c33138fd27e093",
     ("household-pets", "a7"): "dd12208a0176768b28d271336a550079f709721288c73524d00f656bb2015faf",
+    ("esports-team", "a8"): "6603d1cb551de85fb4de5a144e41a6590ed759cb4704276ba79e8f7da295c375",
 }
+# league --count 200 --academies 0.25 --seed a9 (one league; it takes no --threads).
+KNOWN_LEAGUE = "020456fad6e020118797043195b5a8b9cf9b18abe8cd4fe573a2ab11177bb805"
 # persona --pets --seed 9.
 KNOWN_PERSONA_PETS = "9c44c37511724eaa084e03abec92ea43563ad7ec739f6cbed9b36f3be9aaee50"
 # company --finance --safe --by-employment --seed a5, and persona --employer --seed 9.
@@ -375,6 +378,8 @@ got = hashlib.sha256(run("persona", "--employer", "--count", "1000", "--seed", "
 check(got == KNOWN_PERSONA_EMPLOYER, f"persona --employer --seed 9: sha256 {got} != {KNOWN_PERSONA_EMPLOYER}")
 got = hashlib.sha256(run("persona", "--pets", "--count", "1000", "--seed", "9", "--threads", "4").stdout).hexdigest()
 check(got == KNOWN_PERSONA_PETS, f"persona --pets --seed 9: sha256 {got} != {KNOWN_PERSONA_PETS}")
+got = hashlib.sha256(run("league", "--count", "200", "--academies", "0.25", "--seed", "a9").stdout).hexdigest()
+check(got == KNOWN_LEAGUE, f"league --count 200 --academies 0.25 --seed a9: sha256 {got} != {KNOWN_LEAGUE}")
 got = hashlib.sha256(run("user", "--device", "--count", "1000", "--seed", "5", "--threads", "4").stdout).hexdigest()
 check(got == KNOWN_USER_DEVICE, f"user --device --seed 5: sha256 {got} != {KNOWN_USER_DEVICE}")
 got = hashlib.sha256(run("weather", "--lat", "35.68", "--lon", "139.69", "--start", "2024-03-01", "--days", "60",
@@ -609,6 +614,83 @@ check(all(isinstance(p["pets"], list) and all(x["country_code"] == p["country"][
 check(any(p["pets"] for p in kept) and any(not p["pets"] for p in kept), "persona: with pets and without")
 safe = items("persona", "--count", "60", "--seed", "9", "--pets", "--safe", "--property", "--relations")
 check(all(x["chip"]["prefix"] == 999 for p in safe for x in p["pets"] if x["chip"]), "persona --pets --safe: test chips")
+
+# --- esports-team and league ---
+def folded(name):
+    return "".join(c for c in name.lower() if c.isalnum())
+
+
+teams = items("esports-team", "--country", "br", "--team-tier", "elite", "--count", "200", "--seed", "1")
+check(all(t["region"] == "americas" and t["tier"] == "elite" and t["division"] == "main" and t["parent"] is None
+          for t in teams), "esports-team: --country sets the region, --team-tier the tier")
+check(any(t["language"] == "pt" for t in teams), "esports-team: Brazil draws Portuguese words")
+check(all(t["region"] == "asia" for t in items("esports-team", "--region", "Asia", "--count", "50", "--seed", "1")),
+      "esports-team --region")
+check(all(t["language"] == "pt" for t in items("esports-team", "--language", "pt", "--count", "50", "--seed", "1")),
+      "esports-team --language")
+check(all(t["shape"] == "acronym" and t["evidence"]["shape"] == "request"
+          for t in items("esports-team", "--shape", "acronym", "--count", "50", "--seed", "1")), "esports-team --shape")
+amateurs = items("esports-team", "--team-tier", "amateur", "--count", "300", "--seed", "2")
+check(any(t["shape"] == "joke" for t in amateurs), "esports-team: amateurs make jokes")
+check(all(t["shape"] not in ("joke", "sponsor", "club") for t in
+          items("esports-team", "--team-tier", "amateur", "--no-jokes", "--no-sponsors", "--no-clubs", "--count", "300",
+                "--seed", "2")), "esports-team --no-jokes --no-sponsors --no-clubs")
+check(all(len(t["short_name"]) <= 8 and len(t["tag"]) <= 4 for t in
+          items("esports-team", "--max-length", "8", "--tag-length", "4", "--count", "200", "--seed", "3")),
+      "esports-team --max-length --tag-length")
+academy = items("esports-team", "--division", "academy", "--parent", "Kestrel", "--count", "30", "--seed", "4")
+check(all(t["division"] == "academy" and t["parent"] == "Kestrel" for t in academy), "esports-team --division --parent")
+check(all(t["tag"].startswith("ex-") for t in items("esports-team", "--division", "former", "--count", "30", "--seed", "4")),
+      "esports-team: a former roster's tag")
+first = items("esports-team", "--count", "1", "--seed", "5")[0]
+other = items("esports-team", "--count", "1", "--seed", "5", "--taken", first["short_name"] + ",SOMETHING")[0]
+check(folded(other["short_name"]) != folded(first["short_name"]), "esports-team --taken refuses the name")
+unique = items("esports-team", "--shape", "word", "--team-tier", "elite", "--unique", "name", "--count", "400",
+               "--seed", "6", "--threads", "3")
+check(len({folded(t["short_name"]) for t in unique}) == 400, "esports-team --unique name")
+check(run("esports-team", "--count", "300", "--seed", "1f", "--threads", "1").stdout
+      == run("esports-team", "--count", "300", "--seed", "1f", "--threads", "7").stdout, "esports-team: threads agree")
+table = list(csv.reader(io.StringIO(run("esports-team", "--division", "female", "--count", "20", "--seed", "1",
+                                        "--format", "csv").stdout.decode("utf-8"), newline="")))
+check(len(table) == 21 and all(len(row) == len(table[0]) for row in table) and "evidence.tag" in table[0],
+      "esports-team csv")
+
+league = items("league", "--seed", "7")
+check(len(league) == 16 and all(t["division"] == "main" for t in league), "league: 16 main teams by default")
+order = ["elite", "pro", "challenger", "amateur"]
+check([order.index(t["tier"]) for t in league] == sorted(order.index(t["tier"]) for t in league), "league: tier order")
+big = items("league", "--count", "60", "--academies", "0.25", "--seed", "8")
+mains = [t for t in big if t["division"] == "main"]
+check(len(mains) == 60 and len(big) == 75, "league --academies: 15 academies of 60")
+check(len({folded(t["short_name"]) for t in mains}) == 60 and len({t["tag"].upper() for t in mains}) == 60,
+      "league: no two names or tags alike")
+check(all(t["division"] == "academy" and t["parent"] in {m["short_name"] for m in mains} for t in big[60:]),
+      "league: the academies follow, of its own teams")
+check(all(t["region"] == "asia" and t["tier"] == "amateur" for t in
+          items("league", "--count", "20", "--region-shares", "0,0,1", "--tier-shares", "0,0,0,1", "--seed", "9")),
+      "league --region-shares --tier-shares")
+check(all(t["region"] == "europe" for t in items("league", "--country", "PL", "--count", "20", "--seed", "9")),
+      "league --country sets every team's region")
+check(json.loads(run("league", "--seed", "7", "--format", "json").stdout) == league, "league: json equals jsonl")
+table = list(csv.reader(io.StringIO(run("league", "--academies", "0.5", "--seed", "7", "--format", "csv")
+                                    .stdout.decode("utf-8"), newline="")))
+check(len(table) == 25 and table[0][:3] == ["short_name", "full_name", "tag"] and "parent" in table[0], "league csv")
+for args in (["league", "--first", "1"], ["league", "--threads", "2"], ["league", "--team-tier", "pro"],
+             ["league", "--division", "academy"], ["league", "--parent", "Kestrel"], ["league", "--unique", "name"],
+             ["league", "--count", "0"], ["league", "--region-shares", "1,2"], ["league", "--tier-shares", "1,2,x,4"],
+             ["league", "--academies", "lots"], ["esports-team", "--academies", "0.5"],
+             ["esports-team", "--region-shares", "1,1,1"], ["esports-team", "--region", "mars"],
+             ["esports-team", "--team-tier", "god"], ["esports-team", "--tier", "elite"],
+             ["esports-team", "--shape", "blob"], ["esports-team", "--division", "main"],
+             ["esports-team", "--parent", "Kestrel"], ["esports-team", "--tag-length", "6"],
+             ["esports-team", "--max-length", "2"], ["esports-team", "--unique", "tag"], ["esports-team", "--sex", "male"],
+             ["persona", "--shape", "word"], ["pet", "--no-jokes"]):
+    run(*args, "--seed", "1", expect=2)
+for args in (["esports-team", "--country", "XX"], ["esports-team", "--language", "xx"],
+             ["esports-team", "--division", "academy", "--parent", "Natus Vincere"],
+             ["esports-team", "--shape", "sponsor", "--no-sponsors"], ["league", "--academies", "2"],
+             ["league", "--tier-shares", "0,0,0,0"], ["league", "--region-shares", "-1,1,1"]):
+    run(*args, "--seed", "1", expect=1)
 
 # --- validate ---
 def validate(*args, expect=0):
